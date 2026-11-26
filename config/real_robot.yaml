@@ -1,0 +1,89 @@
+# Parameters for a real TurtleBot3 (Burger by default).
+# More conservative than simulation: lower speeds, larger safety margins,
+# softer gains (wheel slip, latency and an imperfect LiDAR).
+smc_tracker:
+  ros__parameters:
+    use_sim_time: false
+    control_rate: 20.0
+
+    trajectory:
+      type: line
+      start_from_robot_pose: true
+      goal_x: 1.5             # in the odom frame = where the robot was switched on
+      goal_y: 0.0
+      v_ref: 0.10
+      a_ref: 0.15
+      radius: 0.6
+      size: 0.8
+      amplitude: 0.25
+      periods: 1.0
+      random_waypoints: 3
+      random_spread: 0.4
+      random_seed: -1
+      laps: 1
+
+    smc:
+      k0: 2.5
+      eps: 0.02
+      q1: 0.8
+      p1: 0.08
+      q2: 2.0
+      p2: 0.4
+      phi1: 0.06
+      phi2: 0.15              # wider boundary layer = less chattering on hardware
+      switching: sat
+
+    goal:
+      regulate: true
+      tolerance: 0.06
+      yaw_tolerance: 0.08
+      k_rho: 0.6
+      q: 1.5
+      p: 0.3
+      phi: 0.2
+
+    limits:
+      v_max: 0.15             # hardware limit is 0.22 (Burger) / 0.26 (Waffle)
+      v_min: -0.10
+      w_max: 1.5              # hardware limit is 2.84 (Burger) / 1.82 (Waffle)
+      a_lin_max: 0.3
+      a_ang_max: 2.5
+
+    avoidance:
+      enabled: true
+      robot_radius: 0.105     # use 0.22 for a Waffle / Waffle Pi
+      safety_margin: 0.10
+      check_distance: 0.60
+      stop_distance: 0.20
+      slow_distance: 0.50
+      v_avoid: 0.08
+      heading_gain: 1.5
+      hysteresis: 1.0
+      w_max: 1.2
+      lookahead_time: 2.0
+      scan_frame_fallback: [-0.032, 0.0, 0.0]   # used only if TF is missing
+
+    governor:
+      enabled: true
+      e_slow: 0.15
+      e_pause: 0.5
+      min_rate_avoiding: 0.35
+
+    topics:
+      odom: /odom
+      scan: /scan
+      imu: /imu
+      cmd_vel: /cmd_vel
+    cmd_vel_stamped: auto     # Jazzy TurtleBot3 = TwistStamped, Humble = Twist
+    imu:
+      use: false              # turtlebot3_node already fuses the IMU into /odom
+
+    world_frame: odom
+    base_frame: base_footprint
+
+    auto_start: false         # start with: ros2 topic pub --once /smc/enable std_msgs/Bool "data: true"
+    start_delay: 1.0
+    odom_timeout: 0.3
+    scan_timeout: 0.6
+    require_scan: true
+    log_csv: ~/smc_logs/run_%Y%m%d_%H%M%S.csv

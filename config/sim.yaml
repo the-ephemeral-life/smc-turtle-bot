@@ -1,0 +1,89 @@
+# Parameters for the SMC tracker in Gazebo.
+# Trajectory / start / goal / world are normally overridden from the launch
+# command line (see README), everything else lives here.
+smc_tracker:
+  ros__parameters:
+    use_sim_time: true
+    control_rate: 30.0
+
+    trajectory:
+      type: random            # line | sine | random | waypoints | circle | figure8
+      start_from_robot_pose: true
+      goal_x: 4.0
+      goal_y: 1.5
+      v_ref: 0.15             # cruise speed of the reference [m/s]
+      a_ref: 0.2              # reference acceleration [m/s^2]
+      radius: 1.0             # circle
+      size: 1.5               # figure8
+      amplitude: 0.4          # sine
+      periods: 1.0            # sine
+      random_waypoints: 4
+      random_spread: 1.0
+      random_seed: -1         # -1 = new random trajectory every run
+      laps: 1                 # periodic trajectories (0 = forever)
+
+    smc:
+      k0: 3.0
+      eps: 0.02
+      q1: 1.0
+      p1: 0.15
+      q2: 3.0
+      p2: 0.6
+      phi1: 0.05
+      phi2: 0.10
+      switching: sat          # sign | sat | tanh
+
+    goal:
+      regulate: true
+      tolerance: 0.05
+      yaw_tolerance: 0.05
+      k_rho: 0.8
+      q: 2.0
+      p: 0.5
+      phi: 0.15
+
+    limits:
+      v_max: 0.22
+      v_min: -0.22
+      w_max: 2.84
+      a_lin_max: 0.5
+      a_ang_max: 4.0
+
+    avoidance:
+      enabled: true
+      robot_radius: 0.105
+      safety_margin: 0.07
+      check_distance: 0.55
+      stop_distance: 0.16
+      slow_distance: 0.45
+      v_avoid: 0.12
+      heading_gain: 2.0
+      hysteresis: 1.0
+      w_max: 2.0
+      lookahead_time: 2.0
+
+    governor:
+      enabled: true
+      e_slow: 0.2
+      e_pause: 0.6
+      min_rate_avoiding: 0.35
+
+    topics:
+      odom: /odom
+      scan: /scan
+      imu: /imu
+      cmd_vel: /cmd_vel
+    cmd_vel_stamped: "false"  # the Gazebo bridge uses geometry_msgs/Twist
+    imu:
+      use: true
+      alpha: 0.02
+
+    world_frame: world
+    base_frame: base_footprint
+    # odom_origin.{x,y,yaw} (spawn pose) is set by sim.launch.py
+
+    auto_start: true
+    start_delay: 2.0
+    odom_timeout: 0.5
+    scan_timeout: 1.0
+    require_scan: true

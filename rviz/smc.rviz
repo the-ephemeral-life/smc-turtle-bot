@@ -1,0 +1,86 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+    Help Height: 0
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.5
+      Plane Cell Count: 30
+      Reference Frame: <Fixed Frame>
+      Color: 160; 160; 164
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: false
+    - Class: rviz_default_plugins/LaserScan
+      Name: LaserScan
+      Enabled: true
+      Topic:
+        Value: /scan
+        Reliability Policy: Best Effort
+      Size (m): 0.03
+      Color Transformer: FlatColor
+      Color: 239; 41; 41
+    - Class: rviz_default_plugins/Path
+      Name: Reference path
+      Enabled: true
+      Topic:
+        Value: /smc/reference_path
+        Durability Policy: Transient Local
+      Color: 120; 120; 120
+      Line Style: Billboards
+      Line Width: 0.02
+    - Class: rviz_default_plugins/Path
+      Name: Actual path
+      Enabled: true
+      Topic:
+        Value: /smc/actual_path
+      Color: 31; 111; 235
+      Line Style: Billboards
+      Line Width: 0.03
+    - Class: rviz_default_plugins/Pose
+      Name: Reference pose
+      Enabled: true
+      Topic:
+        Value: /smc/reference_pose
+      Shape: Arrow
+      Color: 46; 164; 79
+      Shaft Length: 0.25
+      Shaft Radius: 0.02
+      Head Length: 0.08
+      Head Radius: 0.05
+    - Class: rviz_default_plugins/MarkerArray
+      Name: SMC markers
+      Enabled: true
+      Topic:
+        Value: /smc/markers
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: world
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/Measure
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 90
+      X: 1.5
+      Y: 0.5
+Window Geometry:
+  Width: 1200
+  Height: 800
