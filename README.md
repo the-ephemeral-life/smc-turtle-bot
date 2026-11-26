@@ -151,67 +151,284 @@ ros2 run smc_turtlebot offline_sim --traj random --obstacles 7 --seed 3 --show
 
 ## Running on a real TurtleBot3
 
-The node is the same. [`config/real_robot.yaml`](config/real_robot.yaml)
-lowers speeds and gains, widens the boundary layers and safety margins, and
-works in the `odom` frame.
+The controller node is the same one used in simulation. Only the parameter
+file changes: [`config/real_robot.yaml`](config/real_robot.yaml) lowers
+speeds and gains, widens the boundary layers and safety margins, and works in
+the `odom` frame.
 
-1. **Network.** Robot and PC on the same network, with the same
-   `ROS_DOMAIN_ID` on both (`export ROS_DOMAIN_ID=30`).
-2. **On the robot (SBC):**
-   ```bash
-   export TURTLEBOT3_MODEL=burger
-   ros2 launch turtlebot3_bringup robot.launch.py
-   ```
-3. **On the PC:** check that sensor data arrives:
-   ```bash
-   ros2 topic hz /odom /scan            # ~20-30 Hz and ~5 Hz
-   ros2 topic info /cmd_vel -v          # Twist or TwistStamped?
-   ```
-4. **Start the controller.** The robot does *not* move yet:
-   ```bash
-   ros2 launch smc_turtlebot real_robot.launch.py trajectory:=line goal_x:=1.5 goal_y:=0.0 rviz:=true
-   ```
-   Goals and waypoints are in the **odom frame**, i.e. relative to where the
-   robot stood when `turtlebot3_bringup` started (x forward, y left).
-5. **Go / stop:**
-   ```bash
-   ros2 topic pub --once /smc/enable std_msgs/msg/Bool "data: true"    # start
-   ros2 topic pub --once /smc/enable std_msgs/msg/Bool "data: false"   # stop now
-   ```
-   `Ctrl-C` on the controller also sends a zero-velocity command before exiting.
-6. **Evaluate:** each run is logged to `~/smc_logs/run_<date>.csv`;
-   `ros2 run smc_turtlebot plot_log ~/smc_logs/<file>.csv --out real.png`.
+### What runs where
 
-**Deployment safety features**
+```
+ TurtleBot3 (Raspberry Pi, "SBC")            Remote PC (your laptop)
+ ┌──────────────────────────────┐   Wi-Fi    ┌──────────────────────────────┐
+ │ turtlebot3_bringup           │  ROS 2 DDS │ smc_turtlebot                │
+ │  - turtlebot3_node (OpenCR)  │ ─────────► │  real_robot.launch.py        │
+ │      /odom  /imu  /tf        │  /odom     │   smc_tracker node           │
+ │  - LiDAR driver   /scan      │  /scan     │  RViz (optional)             │
+ │  - robot_state_publisher     │ ◄───────── │                              │
+ │      subscribes /cmd_vel     │  /cmd_vel  │                              │
+ └──────────────────────────────┘            └──────────────────────────────┘
+```
+
+The controller normally runs on the PC. It can also run on the Raspberry Pi
+itself (install this package there too); that removes Wi-Fi latency from the
+control loop.
+
+### 1. Prerequisites
+
+| | |
+|---|---|
+| Robot | TurtleBot3 Burger (default config). Waffle / Waffle Pi: see [Other models](#other-turtlebot3-models) |
+| Robot software | Ubuntu 24.04 + ROS 2 Jazzy + TurtleBot3 packages on the SBC, OpenCR firmware flashed. Follow the official **ROBOTIS TurtleBot3 e-Manual → Quick Start Guide (Jazzy)**: "SBC Setup" and "OpenCR Setup". Humble also works; the node then publishes `Twist` automatically |
+| Remote PC | Ubuntu 24.04 + ROS 2 Jazzy, this package built as in [Installation](#installation) (Gazebo is not needed) |
+| Network | Robot and PC on the same Wi-Fi network; a router that allows multicast, so DDS discovery works |
+| Space | At least 2 m × 2 m of flat, clear floor; a battery above ~11 V |
+
+### 2. One-time setup
+
+**On the robot (SBC)**, add to `~/.bashrc`:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/turtlebot3_ws/install/setup.bash
+export ROS_DOMAIN_ID=30             # any number 0-101, same on both machines
+export TURTLEBOT3_MODEL=burger
+export LDS_MODEL=LDS-02             # or LDS-01, the LiDAR fitted to your robot
+```
+
+**On the PC**, add to `~/.bashrc`:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/ros2_ws/install/setup.bash
+export ROS_DOMAIN_ID=30             # must match the robot
+```
+
+Deactivate any Python virtualenv on the PC before running ROS commands.
+
+### 3. Bring up the robot
+
+Place the robot where you want the trajectory to **start**, facing the
+direction you want to be **+x**. The odometry frame is created at this pose
+when bringup starts. All goals and waypoints are given in this frame, in
+metres: x forward, y to the left.
+
+SSH into the robot and start the drivers:
+
+```bash
+ssh ubuntu@<robot-ip>
+ros2 launch turtlebot3_bringup robot.launch.py
+```
+
+To restart from a new start pose, stop bringup with Ctrl-C, move the robot,
+and launch it again. This resets odometry to zero.
+
+### 4. Check the connection (on the PC)
+
+```bash
+ros2 topic list                      # must show /odom /scan /imu /cmd_vel /tf
+ros2 topic hz /odom                  # roughly 20-30 Hz
+ros2 topic hz /scan                  # roughly 5 Hz
+ros2 topic info /cmd_vel -v          # shows Twist (Humble) or TwistStamped (Jazzy)
+ros2 run tf2_ros tf2_echo base_footprint base_scan   # LiDAR mounting pose
+```
+
+If `ros2 topic list` shows nothing from the robot, see
+[Real-robot troubleshooting](#real-robot-troubleshooting).
+
+Optional: test that the robot obeys commands by driving it with the
+keyboard (`ros2 run turtlebot3_teleop teleop_keyboard`, from the
+`turtlebot3_teleop` package), then restart bringup to reset odometry.
+
+### 5. Pre-flight checklist
+
+- [ ] Robot on the floor (not on a table), wheels free, battery charged.
+- [ ] The whole trajectory area is clear, plus ~0.5 m around it.
+- [ ] Obstacles you want avoided are **taller than the LiDAR** (≈ 18-20 cm
+      above the floor on a Burger). Lower objects (cables, books, door sills)
+      are invisible to the LiDAR and will be hit.
+- [ ] No glass, mirrors or very dark/shiny surfaces near the path; the
+      LDS LiDAR does not see them reliably.
+- [ ] A second terminal is open with the stop command ready (step 7).
+- [ ] Someone can physically catch / lift the robot.
+
+### 6. Start the controller
+
+```bash
+ros2 launch smc_turtlebot real_robot.launch.py trajectory:=line goal_x:=1.0 goal_y:=0.0 rviz:=true
+```
+
+The node starts in the **stopped** state (`auto_start: false`) and waits.
+Watch the log for:
+
+```
+Publishing geometry_msgs/TwistStamped on /cmd_vel
+LiDAR frame base_scan at (-0.032, 0.000, 0.00 rad) in base_footprint
+Stopping robot: disabled via smc/enable
+```
+
+In RViz (fixed frame `odom`) you should see the robot model and the laser
+scan. The reference path appears once tracking starts.
+
+### 7. Go / stop
+
+In a second terminal:
+
+```bash
+# start tracking
+ros2 topic pub --once /smc/enable std_msgs/msg/Bool "data: true"
+
+# stop immediately (tracking pauses; publishing true again resumes)
+ros2 topic pub --once /smc/enable std_msgs/msg/Bool "data: false"
+
+# watch progress: TRACK -> (REJOIN) -> GOAL -> (ALIGN) -> DONE
+ros2 topic echo /smc/status
+```
+
+Pressing Ctrl-C in the controller terminal also stops the robot: the node
+sends a zero-velocity command before it exits. The robot also stops by itself
+if `/odom` or `/scan` stop arriving (e.g. a Wi-Fi dropout) and resumes when
+they come back.
+
+After the robot reports `DONE`, it stays stopped. To run again, stop the
+controller, reposition the robot, restart bringup (resets odometry) and
+start from step 6.
+
+### 8. Trajectories on the real robot
+
+Start small and increase difficulty:
+
+```bash
+# 1 m straight line
+ros2 launch smc_turtlebot real_robot.launch.py trajectory:=line goal_x:=1.0 goal_y:=0.0
+
+# line to a point at the side, ending facing +y
+ros2 launch smc_turtlebot real_robot.launch.py trajectory:=line goal_x:=1.2 goal_y:=0.8 goal_yaw:=1.57
+
+# sine wave (amplitude 0.25 m)
+ros2 launch smc_turtlebot real_robot.launch.py trajectory:=sine goal_x:=2.0 goal_y:=0.0
+
+# random smooth path (fixed seed makes it repeatable)
+ros2 launch smc_turtlebot real_robot.launch.py trajectory:=random goal_x:=2.0 goal_y:=0.5 traj_seed:=4
+
+# circle: starts at the robot and curves to the LEFT (radius 0.6 m), keep ~1.3 m free on the left
+ros2 launch smc_turtlebot real_robot.launch.py trajectory:=circle
+# figure-8: centred on the start point, lobes reach ~0.8 m diagonally in front of
+# AND behind the robot, keep a 2 m x 2 m area around the robot free
+ros2 launch smc_turtlebot real_robot.launch.py trajectory:=figure8
+```
+
+Other launch arguments: `v_ref:=0.08` (slower), `avoidance:=false`,
+`auto_start:=true`, `cmd_vel_stamped:=true|false`, `params_file:=my.yaml`.
+
+For **custom waypoints**, or to change circle radius, figure-8 size, sine
+amplitude and so on, copy `config/real_robot.yaml`, edit it, and pass it with
+`params_file:=`:
+
+```yaml
+smc_tracker:
+  ros__parameters:
+    trajectory:
+      type: waypoints
+      waypoints_x: [0.8, 1.6, 2.0]   # odom frame, metres
+      waypoints_y: [0.4, -0.3, 0.5]
+      radius: 0.6                    # circle
+      size: 0.8                      # figure-8
+```
+
+(Copy the whole file; it carries all the other parameters too.)
+
+### 9. Obstacle avoidance test
+
+Place a box (taller than ~20 cm, at least ~15 cm wide) on the path of a 2 m
+line, about 1 m in front of the robot:
+
+```bash
+ros2 launch smc_turtlebot real_robot.launch.py trajectory:=line goal_x:=2.0 goal_y:=0.0 rviz:=true
+```
+
+In RViz an orange arrow shows the detour heading while avoidance is active.
+The robot should go around the box and rejoin the line. If it detours too
+early or too close, adjust `avoidance.check_distance` and
+`avoidance.safety_margin`.
+
+### 10. Logs and plots
+
+Every run is logged to `~/smc_logs/run_<date>_<time>.csv` on the machine
+running the controller:
+
+```bash
+ros2 run smc_turtlebot plot_log ~/smc_logs/run_20261126_150000.csv --out real_run.png
+```
+
+This prints RMS / max tracking error, time spent avoiding, closest obstacle
+and final phase, and plots the path, errors, sliding surfaces and commands.
+Positions come from odometry. For an independent measurement, mark the
+start and goal on the floor with tape and measure the final position with a
+tape measure.
+
+### Deployment safety features
 
 - **cmd_vel type auto-detection.** TurtleBot3 on Jazzy subscribes to
   `geometry_msgs/TwistStamped`, on Humble to `Twist`. The node inspects the
-  subscriber on `/cmd_vel` and publishes the matching type (override with
-  `cmd_vel_stamped:=true|false`).
+  subscriber on `/cmd_vel` and publishes the matching type. If bringup is not
+  running yet it waits 3 s, then falls back on `ROS_DISTRO`. Override with
+  `cmd_vel_stamped:=true|false`.
 - **Watchdogs.** The robot stops if `/odom` is older than 0.3 s or `/scan`
   older than 0.6 s, and resumes when data returns.
 - **Software enable** (`/smc/enable`), with `auto_start: false` by default on
   hardware.
-- **Limits.** Velocity and acceleration limits sit below the hardware limits.
-  Braking is allowed three times harder than accelerating.
+- **Limits.** Velocity and acceleration limits sit below the hardware limits
+  (0.15 m/s, 1.5 rad/s). Braking is allowed three times harder than
+  accelerating.
 - **LiDAR handling.** Invalid LiDAR returns (0, inf, NaN, out of range) are
   ignored, which matters on LDS-01/LDS-02. The LiDAR mounting pose is read
   from TF (`base_footprint -> base_scan`), with a fallback parameter.
 
-**Before the first run:** test in an open area with `avoidance:=true` and a
-short `line` (1 m). Keep a hand near the robot or keep the `enable false`
-command ready. Then move on to `sine`, `circle` (radius 0.6 m in the real
-config), and obstacle courses.
+### Tuning on hardware
 
-**TurtleBot3 Waffle / Waffle Pi:** set `avoidance.robot_radius: 0.22`,
-`limits.w_max <= 1.8`, and adjust `avoidance.scan_frame_fallback` if TF is
-unavailable.
+| Symptom | Change |
+|---|---|
+| Robot wiggles / chatters around the path | increase `smc.phi2` and `smc.phi1` (boundary layer), or decrease `smc.p2` |
+| Robot lags behind or cuts corners | increase `smc.q2` and `smc.k0`; lower `v_ref` |
+| Slow to correct sideways offset | increase `smc.k0` |
+| Jerky starts / stops | lower `limits.a_lin_max` and `limits.a_ang_max` |
+| Stops short of the goal | increase `goal.tolerance` slightly (wheel slip), or `goal.k_rho` |
+| Turns away from obstacles too early | lower `avoidance.check_distance` |
+| Gets too close to obstacles | increase `avoidance.safety_margin` / `avoidance.stop_distance` |
 
-**Tuning on hardware:** if you see oscillation (chattering) around the path,
-increase `smc.phi2` / `smc.phi1` (boundary layer) or decrease `smc.p2`. If the
-robot cuts corners or lags, increase `smc.q2` and `smc.k0`. Odometry drifts
-over long runs; for room-scale accuracy run AMCL / SLAM and set `world_frame`
-and the odom topic to a map-referenced pose source.
+Wheel odometry drifts a few centimetres per metre, more on smooth or dusty
+floors. The node takes its pose from an `nav_msgs/Odometry` topic. For
+room-scale accuracy, publish a map-referenced odometry (for example from
+`robot_localization` fusing AMCL), point `topics.odom` at it, and set
+`world_frame: map`.
+
+### Other TurtleBot3 models
+
+For a **Waffle / Waffle Pi**, set `TURTLEBOT3_MODEL=waffle` (or `waffle_pi`)
+on the robot. In your copy of `real_robot.yaml` set:
+
+```yaml
+    avoidance:
+      robot_radius: 0.22
+    limits:
+      w_max: 1.5          # hardware limit 1.82 rad/s
+```
+
+If the `base_footprint -> base_scan` transform is unavailable, also set
+`avoidance.scan_frame_fallback` to the LiDAR position `[x, y, yaw]`.
+
+### Real-robot troubleshooting
+
+| Problem | Fix |
+|---|---|
+| PC does not see the robot's topics | same `ROS_DOMAIN_ID` on both machines; both on the same subnet; `ROS_AUTOMATIC_DISCOVERY_RANGE` must not be `LOCALHOST`/`OFF`; check the firewall (`sudo ufw status`); some campus / guest Wi-Fi block multicast, so use a dedicated router or phone hotspot |
+| Log says `Stopping robot: laser scan timeout` | LiDAR not running: check `LDS_MODEL` on the robot and `ros2 topic hz /scan`; on a weak Wi-Fi link raise `scan_timeout` |
+| Log says `odometry timeout` | bringup not running or OpenCR not connected (`ls /dev/ttyACM0` on the robot) |
+| Node publishes but robot does not move | wrong message type: compare the log line `Publishing ... on /cmd_vel` with `ros2 topic info /cmd_vel -v` and set `cmd_vel_stamped:=true` or `false` |
+| Robot never starts | it waits for `/smc/enable` (step 7), or the start delay is still running |
+| Robot drives in the wrong direction | goals are in the odom frame created at bringup; restart bringup at the intended start pose |
+| `Package 'smc_turtlebot' not found` | `source ~/ros2_ws/install/setup.bash` in that terminal |
 
 ---
 
